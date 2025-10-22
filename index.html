@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <!-- 保持现有的CSS样式 -->
+    <style>
+        /* 保留所有现有CSS样式 */
+    </style>
+</head>
+<body>
+    <!-- 登录页面（保持不变） -->
+    <div id="loginPage">
+        <!-- 登录表单 -->
+    </div>
+
+    <!-- 主容器 -->
+    <div class="container" id="mainContainer">
+        <!-- 左侧图片区域 -->
+        <div class="image-section">
+            <!-- MRI占位符 -->
+            <div class="mri-placeholder" id="mriPlaceholder">
+                <i class="fas fa-cloud-upload-alt"></i>
+                <p id="placeholderText">上传脑部MRI图像</p>
+                <input type="file" id="fileInput" accept=".nii,.nii.gz" style="display: none;">
+            </div>
+            
+            <!-- 控制按钮 -->
+            <div class="mri-controls">
+                <button id="uploadBtn"><i class="fas fa-upload"></i>上传 MRI</button>
+                <button id="qcBtn" style="display: none;"><i class="fas fa-check-circle"></i>开始质量检查</button>
+                <button id="preprocessBtn" style="display: none;"><i class="fas fa-cogs"></i>开始预处理</button>
+                <button id="predictBtn" style="display: none;"><i class="fas fa-brain"></i>最终预测</button>
+                <button id="downloadBtn" disabled><i class="fas fa-download"></i>下载报告</button>
+            </div>
+            
+            <!-- 诊断结果区域 -->
+            <div class="result-area" id="resultArea">
+                <!-- 结果内容 -->
+            </div>
+        </div>
+        
+        <!-- 右侧内容区域 -->
+        <div class="content-section">
+            <!-- 模型选择区域（初始隐藏） -->
+            <div id="modelSelection" style="display: none; margin-top: 20px;">
+                <h3>选择模型和校正器</h3>
+                
+                <div class="form-group">
+                    <label for="modelSelect">模型类型</label>
+                    <select id="modelSelect" class="form-control">
+                        <option value="KNN">K近邻 (KNN)</option>
+                        <option value="SVM">支持向量机 (SVM)</option>
+                        <option value="GB">梯度提升 (GB)</option>
+                        <option value="MLP">多层感知器 (MLP)</option>
+                        <option value="DeepMLP">深层MLP</option>
+                        <option value="WideMLP">宽MLP</option>
+                        <option value="Simple3DCNN">简单3DCNN</option>
+                        <option value="Deep3DCNN">深层3DCNN</option>
+                        <option value="Res3DCNN">残差3DCNN</option>
+                    </select>
+                </div>
+                
+                <div class="form-group">
+                    <label for="harmonizeSelect">站点校正器</label>
+                    <select id="harmonizeSelect" class="form-control">
+                        <option value="Standardization">标准化</option>
+                        <option value="Residualization">残差法</option>
+                        <option value="ComBat">ComBat</option>
+                    </select>
+                </div>
+            </div>
+            
+            <!-- 状态信息区域 -->
+            <div id="statusArea" style="margin-top: 20px;">
+                <div class="status-card" id="uploadStatus">
+                    <i class="fas fa-file-upload"></i>
+                    <span>等待上传文件</span>
+                </div>
+                
+                <div class="status-card" id="qcStatus" style="display: none;">
+                    <i class="fas fa-clipboard-check"></i>
+                    <span>等待质量检查</span>
+                </div>
+                
+                <div class="status-card" id="preprocessStatus" style="display: none;">
+                    <i class="fas fa-cogs"></i>
+                    <span>等待预处理</span>
+                </div>
+                
+                <div class="status-card" id="predictStatus" style="display: none;">
+                    <i class="fas fa-chart-line"></i>
+                    <span>等待预测</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 消息提示容器 -->
+    <div id="messageContainer"></div>
+    
+    <script>
+        // 全局变量
+        let currentFile = null;
+        let isLoggedIn = false;
+        const API_BASE_URL = 'http://192.168.1.103:5000'; // 根据您的实际IP修改
+        
+        // DOM元素
+        const loginPage = document.getElementById('loginPage');
+        const mainContainer = document.getElementById('mainContainer');
+        const fileInput = document.getElementById('fileInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const qcBtn = document.getElementById('qcBtn');
+        const preprocessBtn = document.getElementById('preprocessBtn');
+        const predictBtn = document.getElementById('predictBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const mriPlaceholder = document.getElementById('mriPlaceholder');
+        const placeholderText = document.getElementById('placeholderText');
+        const resultArea = document.getElementById('resultArea');
+        const modelSelection = document.getElementById('modelSelection');
+        const uploadStatus = document.getElementById('uploadStatus');
+        const qcStatus = document.getElementById('qcStatus');
+        const preprocessStatus = document.getElementById('preprocessStatus');
+        const predictStatus = document.getElementById('predictStatus');
+        
+        // 初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 绑定事件
+            bindEvents();
+        });
+        
+        // 绑定事件
+        function bindEvents() {
+            // 登录按钮点击事件
+            loginBtn.addEventListener('click', handleLogin);
+            
+            // 注册按钮点击事件
+            registerBtn.addEventListener('click', handleRegister);
+            
+            // 退出登录按钮点击事件
+            logoutBtn.addEventListener('click', handleLogout);
+            
+            // 上传按钮点击事件
+            uploadBtn.addEventListener('click', function() {
+                fileInput.click();
+            });
+            
+            // 文件选择事件
+            fileInput.addEventListener('change', function(e) {
+                if (e.target.files.length > 0) {
+                    currentFile = e.target.files[0];
+                    handleFileSelection(currentFile);
+                }
+            });
+            
+            // 质量检查按钮点击事件
+            qcBtn.addEventListener('click', handleQualityCheck);
+            
+            // 预处理按钮点击事件
+            preprocessBtn.addEventListener('click', handlePreprocessing);
+            
+            // 预测按钮点击事件
+            predictBtn.addEventListener('click', handlePrediction);
+            
+            // 下载报告按钮点击事件
+            downloadBtn.addEventListener('click', downloadReport);
+        }
+        
+        // 处理文件选择
+        function handleFileSelection(file) {
+            // 更新界面显示
+            placeholderText.textContent = '已选择: ' + file.name;
+            mriPlaceholder.innerHTML = `
+                <i class="fas fa-file-medical"></i>
+                <p>${file.name}</p>
+                <p style="font-size: 14px; margin-top: 10px;">大小: ${(file.size / 1024 / 1024).toFixed(2)} MB</p>
+            `;
+            
+            // 显示质量检查按钮
+            qcBtn.style.display = 'block';
+            
+            // 更新状态
+            uploadStatus.querySelector('span').textContent = '文件已上传';
+            uploadStatus.innerHTML += ' <i class="fas fa-check" style="color: #2ecc71;"></i>';
+            
+            qcStatus.style.display = 'flex';
+        }
+        
+        // 处理质量检查
+        function handleQualityCheck() {
+            if (!currentFile) {
+                showMessage('请先上传MRI文件', 'error');
+                return;
+            }
+            
+            // 显示加载状态
+            qcBtn.disabled = true;
+            qcBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 检查中...';
+            qcStatus.querySelector('span').textContent = '质量检查中...';
+            
+            // 创建FormData对象
+            const formData = new FormData();
+            formData.append('file', currentFile);
+            formData.append('qc', 'true');
+            
+            // 发送请求
+            fetch(`${API_BASE_URL}/predict`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.qc_pass) {
+                    showMessage('质量检查通过!', 'success');
+                    
+                    // 更新状态
+                    qcStatus.querySelector('span').textContent = '质量检查通过';
+                    qcStatus.innerHTML += ' <i class="fas fa-check" style="color: #2ecc71;"></i>';
+                    
+                    // 显示预处理按钮
+                    preprocessBtn.style.display = 'block';
+                    preprocessStatus.style.display = 'flex';
+                } else {
+                    showMessage(`质量检查失败: ${data.msg || '未知原因'}`, 'error');
+                    
+                    // 更新状态
+                    qcStatus.querySelector('span').textContent = '质量检查失败';
+                    qcStatus.innerHTML += ' <i class="fas fa-times" style="color: #e74c3c;"></i>';
+                }
+                
+                // 重置按钮状态
+                qcBtn.disabled = false;
+                qcBtn.innerHTML = '<i class="fas fa-check-circle"></i> 开始质量检查';
+            })
+            .catch(error => {
+                showMessage(`质量检查失败: ${error.message}`, 'error');
+                console.error('质量检查错误:', error);
+                
+                // 重置按钮状态
+                qcBtn.disabled = false;
+                qcBtn.innerHTML = '<i class="fas fa-check-circle"></i> 开始质量检查';
+                
+                // 更新状态
+                qcStatus.querySelector('span').textContent = '质量检查失败';
+                qcStatus.innerHTML += ' <i class="fas fa-times" style="color: #e74c3c;"></i>';
+            });
+        }
+        
+        // 处理预处理
+        function handlePreprocessing() {
+            if (!currentFile) {
+                showMessage('请先上传MRI文件', 'error');
+                return;
+            }
+            
+            // 显示加载状态
+            preprocessBtn.disabled = true;
+            preprocessBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 处理中...';
+            preprocessStatus.querySelector('span').textContent = '预处理中...';
+            
+            // 创建FormData对象
+            const formData = new FormData();
+            formData.append('file', currentFile);
+            formData.append('qc', 'false');
+            
+            // 发送请求
+            fetch(`${API_BASE_URL}/predict`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.preprocess_ok) {
+                    showMessage('预处理完成!', 'success');
+                    
+                    // 更新状态
+                    preprocessStatus.querySelector('span').textContent = '预处理完成';
+                    preprocessStatus.innerHTML += ' <i class="fas fa-check" style="color: #2ecc71;"></i>';
+                    
+                    // 显示模型选择和预测按钮
+                    modelSelection.style.display = 'block';
+                    predictBtn.style.display = 'block';
+                    predictStatus.style.display = 'flex';
+                } else {
+                    showMessage(`预处理失败: ${data.msg || '未知原因'}`, 'error');
+                    
+                    // 更新状态
+                    preprocessStatus.querySelector('span').textContent = '预处理失败';
+                    preprocessStatus.innerHTML += ' <i class="fas fa-times" style="color: #e74c3c;"></i>';
+                }
+                
+                // 重置按钮状态
+                preprocessBtn.disabled = false;
+                preprocessBtn.innerHTML = '<i class="fas fa-cogs"></i> 开始预处理';
+            })
+            .catch(error => {
+                showMessage(`预处理失败: ${error.message}`, 'error');
+                console.error('预处理错误:', error);
+                
+                // 重置按钮状态
+                preprocessBtn.disabled = false;
+                preprocessBtn.innerHTML = '<i class="fas fa-cogs"></i> 开始预处理';
+                
+                // 更新状态
+                preprocessStatus.querySelector('span').textContent = '预处理失败';
+                preprocessStatus.innerHTML += ' <i class="fas fa-times" style="color: #e74c3c;"></i>';
+            });
+        }
+        
+        // 处理预测
+        function handlePrediction() {
+            if (!currentFile) {
+                showMessage('请先上传MRI文件', 'error');
+                return;
+            }
+            
+            // 获取选择的模型和校正器
+            const modelSelect = document.getElementById('modelSelect');
+            const harmonizeSelect = document.getElementById('harmonizeSelect');
+            const model = modelSelect.value;
+            const harmonize = harmonizeSelect.value;
+            
+            // 显示加载状态
+            predictBtn.disabled = true;
+            predictBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 预测中...';
+            predictStatus.querySelector('span').textContent = '预测中...';
+            
+            // 显示进度条
+            resultArea.style.display = 'block';
+            diagnosisText.textContent = '分析中...';
+            probabilityText.textContent = '';
+            progressBar.style.width = '0%';
+            
+            // 模拟进度条
+            let progress = 0;
+            const progressInterval = setInterval(() => {
+                progress += 2;
+                if (progress <= 90) {
+                    progressBar.style.width = progress + '%';
+                }
+            }, 100);
+            
+            // 创建FormData对象
+            const formData = new FormData();
+            formData.append('file', currentFile);
+            formData.append('qc', 'false');
+            formData.append('model', model);
+            formData.append('harmonize', harmonize);
+            
+            // 发送请求
+            fetch(`${API_BASE_URL}/predict`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                clearInterval(progressInterval);
+                progressBar.style.width = '100%';
+                
+                if (data.diagnosis) {
+                    // 显示诊断结果
+                    displayDiagnosisResult(data);
+                    
+                    // 更新状态
+                    predictStatus.querySelector('span').textContent = '预测完成';
+                    predictStatus.innerHTML += ' <i class="fas fa-check" style="color: #2ecc71;"></i>';
+                    
+                    // 启用下载报告按钮
+                    downloadBtn.disabled = false;
+                } else {
+                    showMessage(`预测失败: ${data.msg || '未知原因'}`, 'error');
+                    
+                    // 更新状态
+                    predictStatus.querySelector('span').textContent = '预测失败';
+                    predictStatus.innerHTML += ' <i class="fas fa-times" style="color: #e74c3c;"></i>';
+                }
+                
+                // 重置按钮状态
+                predictBtn.disabled = false;
+                predictBtn.innerHTML = '<i class="fas fa-brain"></i> 最终预测';
+            })
+            .catch(error => {
+                clearInterval(progressInterval);
+                diagnosisText.textContent = '分析失败';
+                probabilityText.textContent = '错误: ' + error.message;
+                diagnosisText.className = 'diagnosis-result high-risk';
+                
+                showMessage(`预测失败: ${error.message}`, 'error');
+                console.error('预测错误:', error);
+                
+                // 重置按钮状态
+                predictBtn.disabled = false;
+                predictBtn.innerHTML = '<i class="fas fa-brain"></i> 最终预测';
+                
+                // 更新状态
+                predictStatus.querySelector('span').textContent = '预测失败';
+                predictStatus.innerHTML += ' <i class="fas fa-times" style="color: #e74c3c;"></i>';
+            });
+        }
+        
+        // 显示诊断结果
+        function displayDiagnosisResult(result) {
+            if (result.error) {
+                diagnosisText.textContent = '分析失败';
+                probabilityText.textContent = result.error;
+                diagnosisText.className = 'diagnosis-result high-risk';
+            } else {
+                const asdProb = (result.ASD_prob * 100).toFixed(1);
+                const normalProb = (result.Normal_prob * 100).toFixed(1);
+                
+                diagnosisText.textContent = '诊断: ' + result.diagnosis;
+                probabilityText.innerHTML = `
+                    ASD概率: <span style="color: #e74c3c; font-weight: bold;">${asdProb}%</span> | 
+                    正常概率: <span style="color: #2ecc71; font-weight: bold;">${normalProb}%</span>
+                `;
+                
+                // 根据诊断结果设置颜色
+                if (result.diagnosis === 'ASD') {
+                    diagnosisText.className = 'diagnosis-result high-risk';
+                } else {
+                    diagnosisText.className = 'diagnosis-result low-risk';
+                }
+                
+                showMessage('分析完成', 'success');
+            }
+        }
+        
+        // 下载报告
+        function downloadReport() {
+            // 创建报告内容
+            const reportContent = `
+                ASD脑部 MRI诊断报告
+                ==============================
+                文件名称: ${currentFile.name}
+                文件大小: ${(currentFile.size / 1024 / 1024).toFixed(2)} MB
+                诊断结果: ${diagnosisText.textContent}
+                ${probabilityText.textContent.replace(/<[^>]*>/g, '')}
+                报告时间: ${new Date().toLocaleString('zh-CN')}
+                分析系统: ASD脑部MRI诊断系统v1.0
+                
+                注意事项:
+                ● 本报告基于深度学习模型分析生成
+                ● 结果仅供参考,不能替代专业医生诊断
+                ● 如有疑问,请咨询专业医疗人员
+            `;
+            
+            // 创建下载链接
+            const blob = new Blob([reportContent], {type: 'text/plain;charset=utf-8'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `ASD诊断报告_${new Date().toISOString().split('T')[0]}.txt`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            showMessage('诊断报告下载完成!', 'success');
+        }
+        
+        // 显示消息
+        function showMessage(message, type) {
+            const messageContainer = document.getElementById('messageContainer');
+            const messageEl = document.createElement('div');
+            messageEl.className = `message ${type}`;
+            messageEl.textContent = message;
+            messageContainer.appendChild(messageEl);
+            
+            // 显示消息
+            setTimeout(() => {
+                messageEl.classList.add('show');
+            }, 10);
+            
+            // 3秒后隐藏并移除消息
+            setTimeout(() => {
+                messageEl.classList.remove('show');
+                setTimeout(() => {
+                    messageEl.remove();
+                }, 300);
+            }, 3000);
+        }
+        
+        // 处理登录（模拟）
+        function handleLogin() {
+            // 模拟登录成功
+            isLoggedIn = true;
+            showMessage('登录成功!', 'success');
+            
+            // 切换页面显示
+            setTimeout(() => {
+                loginPage.style.display = 'none';
+                mainContainer.style.display = 'flex';
+            }, 1000);
+        }
+        
+        // 处理注册（模拟）
+        function handleRegister() {
+            // 模拟注册成功
+            showMessage('注册成功! 已自动登录', 'success');
+            isLoggedIn = true;
+            
+            // 切换页面显示
+            setTimeout(() => {
+                loginPage.style.display = 'none';
+                mainContainer.style.display = 'flex';
+            }, 1000);
+        }
+        
+        // 处理退出登录（模拟）
+        function handleLogout() {
+            isLoggedIn = false;
+            showMessage('已退出登录', 'info');
+            
+            // 切换页面显示
+            setTimeout(() => {
+                mainContainer.style.display = 'none';
+                loginPage.style.display = 'block';
+                
+                // 清空表单
+                document.getElementById('username').value = '';
+                document.getElementById('password').value = '';
+            }, 1000);
+        }
+    </script>
+</body>
+</html>
